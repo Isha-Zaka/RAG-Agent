@@ -40,7 +40,14 @@ class Citation(BaseModel):
     excerpt: str
 
 
+class RetrievalDiagnostics(BaseModel):
+    attempts: int
+    stop_reason: Literal["answered", "budget_exhausted", "invalid_grade",
+                         "invalid_rewrite", "repeated_query", "generation_rejected"]
+
+
 class ChatResponse(BaseModel):
     status: Literal["answered", "insufficient_evidence"]
     answer: str
     citations: list[Citation]
+    retrieval: RetrievalDiagnostics | None = None

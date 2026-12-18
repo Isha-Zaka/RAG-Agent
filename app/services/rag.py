@@ -1,7 +1,7 @@
 import json
 from langchain_core.messages import SystemMessage, HumanMessage
 from app.prompts.rag import RAG_SYSTEM_PROMPT
-from app.schemas import GroundedAnswer, ChatResponse, SearchFilters
+from app.schemas import GroundedAnswer, ChatResponse, SearchFilters, RetrievedChunk
 from app.services.answers import build_response, insufficient_answer
 
 
@@ -12,6 +12,9 @@ class RAGService:
 
     def answer(self, question: str, filters: SearchFilters | None = None) -> ChatResponse:
         chunks = self.retriever.retrieve(query=question, filters=filters)
+        return self.generate(question, chunks)
+
+    def generate(self, question: str, chunks: list[RetrievedChunk]) -> ChatResponse:
         if not chunks:
             return insufficient_answer()
         evidence = {f"S{index}": chunk for index, chunk in enumerate(chunks, start=1)}

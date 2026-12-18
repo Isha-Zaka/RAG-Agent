@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     top_k: int = Field(default=6, gt=0)
     max_context_chars: int = Field(default=6000, gt=0)
     enable_reranking: bool = True
+    max_retrieval_attempts: int = Field(default=3, ge=1, le=5)
+    agent_max_evidence_chunks: int = Field(default=12, ge=1, le=30)
+    agent_max_evidence_chars: int = Field(default=12000, ge=1, le=30000)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
