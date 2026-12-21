@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     max_context_chars: int = Field(default=6000, gt=0)
     enable_reranking: bool = True
     max_retrieval_attempts: int = Field(default=3, ge=1, le=5)
+    max_total_searches: int = Field(default=6, ge=1, le=12)
+    max_plan_steps: int = Field(default=3, ge=1, le=6)
+    max_parallel_searches: int = Field(default=3, ge=1, le=6)
     agent_max_evidence_chunks: int = Field(default=12, ge=1, le=30)
     agent_max_evidence_chars: int = Field(default=12000, ge=1, le=30000)
 

@@ -41,5 +41,11 @@ def test_hybrid_search_respects_filters(tmp_path, monkeypatch):
         dense_only = store.hybrid_search([1.0, 0.0], models.SparseVector(indices=[], values=[]),
                                          build_search_filter(SearchFilters(source="allowed.pdf")))
         assert [result.id for result in dense_only] == [2]
+        keyword_only = store.keyword_search(
+            models.SparseVector(indices=[10], values=[1.0]), 10,
+            build_search_filter(SearchFilters(source="allowed.pdf"))
+        )
+        assert [result.id for result in keyword_only] == [2]
+        assert store.keyword_search(models.SparseVector(indices=[], values=[]), 10) == []
     finally:
         store.close()

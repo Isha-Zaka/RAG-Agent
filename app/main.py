@@ -22,7 +22,7 @@ async def lifespan(app: FastAPI):
         vector_store.close()
 
 
-app = FastAPI(title="Enterprise Knowledge Assistant", version="3.0.0", lifespan=lifespan)
+app = FastAPI(title="Enterprise Knowledge Assistant", version="4.0.0", lifespan=lifespan)
 
 
 @app.get("/health")

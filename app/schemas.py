@@ -18,7 +18,7 @@ class RetrievedChunk(BaseModel):
     source: str
     page: int | None = None
     score: float
-    score_type: Literal["cosine", "rrf"] = "cosine"
+    score_type: Literal["cosine", "rrf", "bm25"] = "cosine"
     rerank_score: float | None = None
 
 
@@ -42,6 +42,8 @@ class Citation(BaseModel):
 
 class RetrievalDiagnostics(BaseModel):
     attempts: int
+    strategy: Literal["simple", "parallel", "sequential"] | None = None
+    blocked_hop: bool = False
     stop_reason: Literal["answered", "budget_exhausted", "invalid_grade",
                          "invalid_rewrite", "repeated_query", "generation_rejected"]
 

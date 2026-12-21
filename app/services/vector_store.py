@@ -42,6 +42,17 @@ class VectorStore:
                 with_payload=True, with_vectors=False,
             ).points
 
+    def keyword_search(self, sparse_vector: models.SparseVector, limit: int,
+                       query_filter: models.Filter | None = None):
+        if not sparse_vector.indices:
+            return []
+        with self.lock:
+            return self.client.query_points(
+                collection_name=self.collection, query=sparse_vector, using="sparse",
+                query_filter=query_filter, limit=limit,
+                with_payload=True, with_vectors=False,
+            ).points
+
     def hybrid_search(self, dense_vector: list[float], sparse_vector: models.SparseVector,
                       query_filter: models.Filter | None = None):
         if not sparse_vector.indices:

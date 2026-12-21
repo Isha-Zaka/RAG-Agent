@@ -40,3 +40,23 @@ class KnowledgeRetriever:
         if self.reranker is not None:
             chunks = self.reranker.rerank(query, chunks)
         return select_context(chunks, limit, settings.max_context_chars)
+
+    def retrieve_keyword(self, query: str,
+                         filters: SearchFilters | None = None) -> list[RetrievedChunk]:
+        """BM25-only retrieval for policy identifiers and lexical matching."""
+        if not query.strip():
+            raise ValueError("Query cannot be empty")
+        sparse_vector = self.embeddings.embed_sparse_query(query)
+        results = self.vector_store.keyword_search(
+            sparse_vector, settings.sparse_top_k, build_search_filter(filters)
+        )
+        chunks = []
+        for result in results:
+            payload = result.payload or {}
+            chunks.append(RetrievedChunk(
+                chunk_id=str(result.id), text=payload["text"],
+                source=payload["source"], page=payload.get("page"),
+                score=result.score, score_type="bm25",
+            ))
+        # Retain lexical ordering; hybrid search remains cross-encoder reranked.
+        return select_context(chunks, settings.top_k, settings.max_context_chars)
