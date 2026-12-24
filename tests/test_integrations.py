@@ -49,3 +49,46 @@ def test_hybrid_search_respects_filters(tmp_path, monkeypatch):
         assert store.keyword_search(models.SparseVector(indices=[], values=[]), 10) == []
     finally:
         store.close()
+
+
+def test_sync_replaces_qdrant_points(tmp_path, monkeypatch):
+    from app.ingestion.indexer import DocumentIndexer
+    from app.sync.sources import LocalDirectorySource
+    from app.sync.manifest import ManifestStore, document_id
+    from app.sync.service import SyncService, require_ready
+
+    class FakeEmbeddings:
+        dimension = 2
+        def embed_documents(self, texts):
+            return [[1.0, 0.0] for _ in texts]
+        def embed_sparse_documents(self, texts):
+            return [models.SparseVector(indices=[10], values=[1.0]) for _ in texts]
+
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "policy.md").write_text("Old policy statement. " * 100)
+    (docs / "other.md").write_text("Other policy.")
+    monkeypatch.setattr(settings, "qdrant_path", tmp_path / "qdrant")
+    monkeypatch.setattr(settings, "qdrant_collection", "test_sync")
+    source = LocalDirectorySource(docs, 100_000)
+    manifest = ManifestStore(tmp_path / "manifest.json")
+    store = VectorStore()
+    try:
+        index = DocumentIndexer(FakeEmbeddings(), store)
+        sync = SyncService(source, index, manifest, "test")
+        sync.run()
+        old_version = manifest.load().records["policy.md"].content_version
+        (docs / "policy.md").write_text("Current policy statement.")
+        sync.run()
+        rows, _ = store.client.scroll(store.collection, limit=100, with_payload=True)
+        doc_points = [row for row in rows if row.payload["document_id"] ==
+                      document_id(source.identity, "policy.md")]
+        assert len(doc_points) == 1
+        assert doc_points[0].payload["content_version"] != old_version
+        assert doc_points[0].payload["text"] == "Current policy statement."
+        (docs / "other.md").unlink()
+        sync.run(delete_missing=True)
+        assert store.count() == 1
+        require_ready(manifest.load(), store, "test")
+    finally:
+        store.close()

@@ -28,6 +28,8 @@ def build_response(generated: GroundedAnswer,
             citations[citation_id] = Citation(
                 citation_id=citation_id, source=chunk.source, page=chunk.page,
                 chunk_id=chunk.chunk_id, excerpt=chunk.text,
+                document_id=chunk.document_id, content_version=chunk.content_version,
+                source_modified_at=chunk.source_modified_at,
             )
     return ChatResponse(status="answered", answer="\n\n".join(answer_parts),
                         citations=list(citations.values()))

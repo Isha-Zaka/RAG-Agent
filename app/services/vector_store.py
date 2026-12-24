@@ -29,6 +29,21 @@ class VectorStore:
     def delete_collection(self):
         self.client.delete_collection(collection_name=self.collection)
 
+    def count(self) -> int:
+        with self.lock:
+            return self.client.count(collection_name=self.collection, exact=True).count
+
+    def delete_document(self, document_id: str):
+        with self.lock:
+            self.client.delete(
+                collection_name=self.collection,
+                points_selector=models.FilterSelector(filter=models.Filter(
+                    must=[models.FieldCondition(key="document_id",
+                                                 match=models.MatchValue(value=document_id))]
+                )),
+                wait=True,
+            )
+
     def upsert(self, points: list[models.PointStruct]):
         with self.lock:
             self.client.upsert(collection_name=self.collection, points=points, wait=True)

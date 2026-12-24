@@ -1,53 +1,75 @@
-import logging
-from pathlib import Path
-from uuid import NAMESPACE_URL, uuid5
+"""Qdrant adapter for the offline incremental synchronization service."""
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+
 from qdrant_client.models import PointStruct
-from app.ingestion.loaders import load_documents
+
+from app.ingestion.loaders import load_pdf, load_docx, load_text
 from app.ingestion.chunking import chunk_documents
 from app.services.embeddings import EmbeddingService
 from app.services.vector_store import VectorStore
+from app.sync.manifest import chunk_id
+from app.sync.sources import SourceRef, supported
 
-logger = logging.getLogger(__name__)
+
+def parse_content(ref: SourceRef, data: bytes):
+    # The source can be S3; write only to a temporary filename we control.
+    suffix = PurePosixPath(ref.key).suffix.lower()
+    if not supported(ref.key):
+        raise ValueError("Unsupported document type")
+    with TemporaryDirectory() as temp:
+        path = Path(temp) / ("document" + suffix)
+        path.write_bytes(data)
+        loader = {".pdf": load_pdf, ".docx": load_docx}.get(suffix, load_text)
+        docs = loader(path, ref.key)
+    return [doc for doc in docs if doc.page_content.strip()]
 
 
-class IndexingService:
+class DocumentIndexer:
     def __init__(self, embeddings: EmbeddingService, vector_store: VectorStore):
         self.embeddings = embeddings
         self.vector_store = vector_store
 
-    def ingest(self, directory: Path, replace: bool = False) -> int:
-        if self.vector_store.exists() and not replace:
-            raise ValueError("Collection already exists. Use --replace for a full rebuild.")
-        chunks = chunk_documents(load_documents(directory))
+    def exists(self):
+        return self.vector_store.exists()
+
+    def initialize(self):
+        self.vector_store.create_collection(self.embeddings.dimension)
+
+    def count(self):
+        return self.vector_store.count()
+
+    def delete(self, doc_id: str):
+        self.vector_store.delete_document(doc_id)
+
+    def replace(self, ref: SourceRef, data: bytes, doc_id: str, version: str,
+                indexed_at: str) -> int:
+        chunks = chunk_documents(parse_content(ref, data))
         if not chunks:
-            raise ValueError("No extractable document content found.")
-        if self.vector_store.exists():
-            self.vector_store.delete_collection()
-        self.vector_store.create_collection(dimension=self.embeddings.dimension)
-        try:
-            for start in range(0, len(chunks), 64):
-                batch = chunks[start:start + 64]
-                texts = [chunk.page_content for chunk in batch]
-                dense_vectors = self.embeddings.embed_documents(texts)
-                sparse_vectors = self.embeddings.embed_sparse_documents(texts)
-                points = []
-                for chunk, dense, sparse in zip(batch, dense_vectors, sparse_vectors, strict=True):
-                    metadata = chunk.metadata
-                    identity = f"{metadata['source']}:{metadata.get('page', 0)}:{metadata['chunk_index']}"
-                    vectors = {"dense": dense}
-                    if sparse.indices:
-                        vectors["sparse"] = sparse
-                    points.append(PointStruct(
-                        id=str(uuid5(NAMESPACE_URL, identity)),
-                        vector=vectors,
-                        payload={**metadata, "text": chunk.page_content},
-                    ))
-                self.vector_store.upsert(points)
-                logger.info("Indexed %s/%s chunks", start + len(batch), len(chunks))
-        except Exception:
-            try:
-                self.vector_store.delete_collection()
-            except Exception:
-                logger.exception("Could not remove incomplete collection")
-            raise
+            raise ValueError(f"No extractable document content: {ref.key}")
+        # Local Qdrant is exclusively opened by the sync process. The durable
+        # pending marker has already been committed. Remove ALL old/partial
+        # chunks of just this document, then index the current revision.
+        self.delete(doc_id)
+        for start in range(0, len(chunks), 64):
+            batch = chunks[start:start + 64]
+            texts = [chunk.page_content for chunk in batch]
+            dense = self.embeddings.embed_documents(texts)
+            sparse = self.embeddings.embed_sparse_documents(texts)
+            points = []
+            for chunk, dv, sv in zip(batch, dense, sparse, strict=True):
+                vectors = {"dense": dv}
+                if sv.indices:
+                    vectors["sparse"] = sv
+                points.append(PointStruct(
+                    id=chunk_id(doc_id, version, chunk.metadata["chunk_index"]),
+                    vector=vectors,
+                    payload={
+                        **chunk.metadata, "text": chunk.page_content,
+                        "document_id": doc_id, "content_version": version,
+                        "source_uri": ref.uri, "source_modified_at": ref.modified_at,
+                        "indexed_at": indexed_at,
+                    },
+                ))
+            self.vector_store.upsert(points)
         return len(chunks)

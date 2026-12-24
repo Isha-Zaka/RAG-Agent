@@ -35,6 +35,9 @@ class KnowledgeRetriever:
             chunks.append(RetrievedChunk(
                 chunk_id=str(result.id), text=payload["text"],
                 source=payload["source"], page=payload.get("page"),
+                document_id=payload.get("document_id"),
+                content_version=payload.get("content_version"),
+                source_modified_at=payload.get("source_modified_at"),
                 score=result.score, score_type=score_type,
             ))
         if self.reranker is not None:
@@ -56,6 +59,9 @@ class KnowledgeRetriever:
             chunks.append(RetrievedChunk(
                 chunk_id=str(result.id), text=payload["text"],
                 source=payload["source"], page=payload.get("page"),
+                document_id=payload.get("document_id"),
+                content_version=payload.get("content_version"),
+                source_modified_at=payload.get("source_modified_at"),
                 score=result.score, score_type="bm25",
             ))
         # Retain lexical ordering; hybrid search remains cross-encoder reranked.

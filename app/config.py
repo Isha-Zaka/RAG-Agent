@@ -11,8 +11,9 @@ class Settings(BaseSettings):
     sparse_model: str = "Qdrant/bm25"
     reranker_model: str = "BAAI/bge-reranker-base"
     qdrant_path: Path = Path("data/qdrant")
-    qdrant_collection: str = "enterprise_knowledge_v2"
+    qdrant_collection: str = Field(default="enterprise_knowledge_v6", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
     documents_path: Path = Path("data/documents")
+    sync_max_document_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
     chunk_size: int = Field(default=800, gt=0)
     chunk_overlap: int = Field(default=120, ge=0)
     dense_top_k: int = Field(default=20, gt=0)
@@ -27,6 +28,13 @@ class Settings(BaseSettings):
     max_parallel_searches: int = Field(default=3, ge=1, le=6)
     agent_max_evidence_chunks: int = Field(default=12, ge=1, le=30)
     agent_max_evidence_chars: int = Field(default=12000, ge=1, le=30000)
+
+    conversation_max_turns: int = Field(default=6, ge=1, le=30)
+    conversation_history_chars: int = Field(default=16000, ge=12000, le=100000)
+    conversation_summary_chars: int = Field(default=3000, ge=500, le=10000)
+    conversation_answer_chars: int = Field(default=3000, ge=500, le=4000)
+    conversation_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
+    conversation_max_threads: int = Field(default=100, ge=1, le=1000)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -5,7 +5,7 @@ from docx import Document as WordDocument
 from langchain_core.documents import Document
 
 logger = logging.getLogger(__name__)
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
+from app.sync.sources import SUPPORTED_EXTENSIONS
 
 
 def load_pdf(path: Path, source: str) -> list[Document]:

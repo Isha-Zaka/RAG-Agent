@@ -3,11 +3,14 @@ from app.config import settings
 from app.services.embeddings import EmbeddingService
 from app.services.vector_store import VectorStore
 from app.services.agentic_rag import AgenticRAGService
+from app.services.conversational_rag import ConversationalRAGService
+from app.memory.llm import ConversationLLM
+from app.memory.store import ConversationStore
 from app.retrieval.retriever import KnowledgeRetriever
 from app.retrieval.reranker import RerankingService
 
 
-def create_rag_service(vector_store: VectorStore) -> AgenticRAGService:
+def create_rag_service(vector_store: VectorStore) -> ConversationalRAGService:
     if not settings.google_api_key:
         raise RuntimeError("GOOGLE_API_KEY is not configured.")
     embeddings = EmbeddingService()
@@ -21,4 +24,15 @@ def create_rag_service(vector_store: VectorStore) -> AgenticRAGService:
         max_retries=2,
         timeout=30,
     )
-    return AgenticRAGService(retriever, model)
+    rag = AgenticRAGService(retriever, model)
+    store = ConversationStore(
+        ttl_seconds=settings.conversation_ttl_seconds,
+        max_threads=settings.conversation_max_threads,
+    )
+    return ConversationalRAGService(
+        rag, ConversationLLM(model), store,
+        max_turns=settings.conversation_max_turns,
+        history_chars=settings.conversation_history_chars,
+        summary_chars=settings.conversation_summary_chars,
+        answer_chars=settings.conversation_answer_chars,
+    )
