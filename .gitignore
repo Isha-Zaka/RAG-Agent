@@ -7,3 +7,6 @@ data/qdrant/*
 !data/qdrant/.gitkeep
 data/documents/*
 !data/documents/.gitkeep
+
+config/*.pem
+config/document-acl.json

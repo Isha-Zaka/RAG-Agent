@@ -4,6 +4,7 @@ from dataclasses import asdict
 import json
 
 from app.config import settings
+from app.security.acl import ACLPolicy
 from app.ingestion.indexer import DocumentIndexer
 from app.services.embeddings import EmbeddingService
 from app.services.vector_store import VectorStore
@@ -42,7 +43,8 @@ def main():
     store = VectorStore()
     try:
         indexer = DocumentIndexer(EmbeddingService(), store)
-        result = SyncService(source, indexer, manifest_store(), pipeline_signature()).run(
+        result = SyncService(source, indexer, manifest_store(), pipeline_signature(),
+                             lambda: ACLPolicy.load(settings.acl_path)).run(
             delete_missing=args.delete_missing, allow_empty=args.allow_empty,
         )
         print(json.dumps(asdict(result), indent=2))

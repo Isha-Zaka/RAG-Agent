@@ -1,0 +1,7 @@
+{
+  "employee-handbook.md": ["employee"],
+  "hr/compensation.md": ["hr"],
+  "claims/processing.md": ["claims"],
+  "security/incident-response.md": ["security"],
+  "engineering/architecture.md": ["engineering"]
+}

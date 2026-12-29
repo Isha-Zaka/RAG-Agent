@@ -11,7 +11,12 @@ class Settings(BaseSettings):
     sparse_model: str = "Qdrant/bm25"
     reranker_model: str = "BAAI/bge-reranker-base"
     qdrant_path: Path = Path("data/qdrant")
-    qdrant_collection: str = Field(default="enterprise_knowledge_v6", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
+    qdrant_collection: str = Field(default="enterprise_knowledge_v7", pattern=r"^[a-zA-Z0-9_-]{1,100}$")
+    acl_path: Path = Path("config/document-acl.json")
+    jwt_public_key_path: Path = Path("config/token-public.pem")
+    jwt_issuer: str = "https://internal-identity.example"
+    jwt_audience: str = "enterprise-knowledge-api"
+    jwt_max_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     documents_path: Path = Path("data/documents")
     sync_max_document_bytes: int = Field(default=25 * 1024 * 1024, gt=0)
     chunk_size: int = Field(default=800, gt=0)

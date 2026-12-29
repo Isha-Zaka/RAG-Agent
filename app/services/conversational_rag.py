@@ -4,7 +4,9 @@ from uuid import UUID
 from app.memory.history import make_turn, append_turn
 from app.memory.schemas import ContextDecision
 from app.memory.store import ConversationStore
-from app.schemas import ChatResponse, ConversationDiagnostics, SearchFilters
+from app.schemas import ChatResponse, ConversationDiagnostics, SearchFilters, AuthorizedSearch
+from app.security.identity import Principal
+from app.security.guardrails import check_text, check_data
 
 DEFAULT_CLARIFICATION = "Could you clarify which policy, requirement or topic you mean?"
 
@@ -35,9 +37,12 @@ class ConversationalRAGService:
         self.summary_chars = summary_chars
         self.answer_chars = answer_chars
 
-    def answer(self, question: str, filters: SearchFilters | None = None,
+    def answer(self, principal: Principal, question: str, filters: SearchFilters | None = None,
                thread_id: UUID | None = None) -> ChatResponse:
-        with self.store.open(thread_id, filters) as session:
+        check_text(question)
+        if filters:
+            check_data(filters.model_dump())
+        with self.store.open(principal, thread_id, filters) as session:
             snapshot = session.snapshot
             decision = self.conversation_llm.resolve(question, snapshot)
             standalone, clarification = interpret_decision(
@@ -50,7 +55,12 @@ class ConversationalRAGService:
             else:
                 # Only the resolved question and fixed scope enter the V4 graph.
                 # No conversation memory is passed as document evidence.
-                response = self.rag.answer(question=standalone, filters=snapshot.filters)
+                check_text(standalone)
+                scope = AuthorizedSearch(groups=principal.groups, filters=snapshot.filters)
+                response = self.rag.answer(question=standalone, filters=scope)
+
+            # Screen citations and excerpts as well as the answer, before memory commit.
+            check_data(response.model_dump(mode="json"))
 
             turn = make_turn(question, standalone, response.answer, response.status,
                              self.answer_chars)
@@ -74,5 +84,5 @@ class ConversationalRAGService:
             session.commit(updated)
             return complete
 
-    def delete(self, thread_id: UUID) -> None:
-        self.store.delete(thread_id)
+    def delete(self, principal: Principal, thread_id: UUID) -> None:
+        self.store.delete(principal, thread_id)

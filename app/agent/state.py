@@ -2,12 +2,12 @@ from typing import Annotated, TypedDict
 from langchain_core.messages import AnyMessage
 from langgraph.graph.message import add_messages
 
-from app.schemas import RetrievedChunk, SearchFilters, ChatResponse
+from app.schemas import RetrievedChunk, AuthorizedSearch, ChatResponse
 
 
 class AgentState(TypedDict):
     question: str
-    filters: SearchFilters | None
+    filters: AuthorizedSearch | None
     messages: Annotated[list[AnyMessage], add_messages]
     search_query: str
     attempted_queries: list[str]

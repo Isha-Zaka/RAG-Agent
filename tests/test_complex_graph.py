@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from app.agent.complex_graph import build_complex_graph
 from app.agent.planning import RetrievalPlan, PlannedSearch, HopResolution, CorrectiveSearch
 from app.agent.schemas import EvidenceGrade
-from app.schemas import RetrievedChunk, SearchFilters, ChatResponse
+from app.schemas import RetrievedChunk, AuthorizedSearch, SearchFilters, ChatResponse
 from app.services.answers import insufficient_answer
 
 
@@ -93,7 +93,7 @@ def test_simple_path():
 def test_parallel_joins_both_results_and_keeps_filters():
     p = plan("parallel", ("employees", "employees", "hybrid"),
              ("contractors", "SEC-104 contractors", "keyword"))
-    filters = SearchFilters(source="company.md")
+    filters = AuthorizedSearch(groups=("employee",), filters=SearchFilters(source="company.md"))
     retriever = FakeRetriever({
         ("hybrid", "employees"): [chunk("a", "Employees use MFA")],
         ("keyword", "SEC-104 contractors"): [chunk("b", "Contractors use MFA and training")],

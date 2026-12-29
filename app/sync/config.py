@@ -9,7 +9,7 @@ from app.sync.manifest import ManifestStore
 
 def pipeline_signature() -> str:
     config = {
-        "pipeline_revision": 1,
+        "pipeline_revision": 2,
         "embedding_model": settings.embedding_model,
         "sparse_model": settings.sparse_model,
         "chunk_size": settings.chunk_size,

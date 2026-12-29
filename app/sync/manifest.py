@@ -7,7 +7,8 @@ from pathlib import Path
 import tempfile
 from uuid import NAMESPACE_URL, uuid5
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from app.security.identity import normalize_groups
 
 
 def utc_now() -> str:
@@ -33,12 +34,19 @@ class DocumentRecord(BaseModel):
     source_modified_at: str
     indexed_at: str
     chunk_count: int = Field(gt=0)
+    allowed_groups: tuple[str, ...]
+
+    @field_validator("allowed_groups", mode="before")
+    @classmethod
+    def valid_groups(cls, value):
+        return normalize_groups(value, allow_empty=True)
 
 
 class Manifest(BaseModel):
-    format_version: int = 1
+    format_version: int = 2
     origin: str
     pipeline: str
+    acl_digest: str | None = None
     dirty: bool = True
     pending: str | None = None
     records: dict[str, DocumentRecord] = Field(default_factory=dict)
@@ -57,7 +65,7 @@ class ManifestStore:
         if not self.path.exists():
             return None
         manifest = Manifest.model_validate_json(self.path.read_text(encoding="utf-8"))
-        if manifest.format_version != 1 or (manifest.pending is not None and not manifest.dirty):
+        if manifest.format_version != 2 or (manifest.pending is not None and not manifest.dirty):
             raise RuntimeError("Invalid or unsupported sync manifest")
         for key, record in manifest.records.items():
             if record.document_id != document_id(manifest.origin, key):

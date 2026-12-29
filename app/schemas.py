@@ -1,14 +1,29 @@
 from typing import Literal
 from uuid import UUID
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.security.identity import normalize_groups
 
 
 class SearchFilters(BaseModel):
-    source: str | None = None
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    source: str | None = Field(default=None, max_length=2048)
     file_type: Literal["pdf", "docx", "txt", "md"] | None = None
 
 
+class AuthorizedSearch(BaseModel):
+    """Server-created scope; not part of the HTTP request schema."""
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    groups: tuple[str, ...]
+    filters: SearchFilters | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def valid_groups(cls, value):
+        return normalize_groups(value)
+
+
 class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=1, max_length=4000)
     filters: SearchFilters | None = None
     thread_id: UUID | None = None

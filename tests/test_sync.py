@@ -9,6 +9,12 @@ from app.services.answers import build_response
 from app.sync.manifest import ManifestStore, document_id, content_version, chunk_id
 from app.sync.service import SyncService, require_ready
 from app.sync.sources import LocalDirectorySource, S3Source
+from app.security.acl import ACLPolicy
+
+POLICY = ACLPolicy.from_mapping({"a.md": ["employee"], "b.txt": ["claims"], "c.md": ["hr"]})
+
+def load_policy():
+    return POLICY
 
 
 class FakeIndex:
@@ -31,7 +37,7 @@ class FakeIndex:
     def delete(self, doc_id):
         self.points.pop(doc_id, None)
 
-    def replace(self, ref, data, doc_id, version, indexed_at):
+    def replace(self, ref, data, doc_id, version, indexed_at, allowed_groups):
         self.writes.append(ref.key)
         self.delete(doc_id)
         lines = data.decode().splitlines()
@@ -53,7 +59,7 @@ def setup():
         source = LocalDirectorySource(docs, 10000)
         index = FakeIndex()
         store = ManifestStore(base / "manifest.json")
-        yield docs, source, index, store, SyncService(source, index, store, "v1")
+        yield docs, source, index, store, SyncService(source, index, store, "v1", load_policy)
 
 
 def raises(fn, error=RuntimeError):
@@ -67,7 +73,7 @@ def raises(fn, error=RuntimeError):
 def test_first_sync():
     with setup() as (_, source, index, store, service):
         result = service.run()
-        manifest = require_ready(store.load(), index, "v1")
+        manifest = require_ready(store.load(), index, "v1", POLICY)
         assert (result.added, result.indexed_chunks, result.total_chunks) == (2, 3, 3)
         assert manifest.records["a.md"].document_id == document_id(source.identity, "a.md")
         assert manifest.records["a.md"].content_version == content_version(b"one\ntwo\n")
@@ -118,7 +124,7 @@ def test_missing_requires_explicit_deletion():
         (docs / "a.md").unlink()
         raises(service.run)
         assert document_id(source.identity, "a.md") in index.points
-        raises(lambda: require_ready(store.load(), index, "v1"))
+        raises(lambda: require_ready(store.load(), index, "v1", POLICY))
         result = service.run(delete_missing=True)
         assert result.deleted == 1 and result.total_chunks == 1
         assert "a.md" not in store.load().records
@@ -134,7 +140,7 @@ def test_empty_source_requires_second_flag():
         assert index.count() == 3
         result = service.run(delete_missing=True, allow_empty=True)
         assert result.deleted == 2 and result.total_chunks == 0
-        require_ready(store.load(), index, "v1")
+        require_ready(store.load(), index, "v1", POLICY)
 
 
 def test_failure_recovery_with_changed_source():
@@ -144,13 +150,13 @@ def test_failure_recovery_with_changed_source():
         index.fail = True
         raises(service.run)
         assert store.load().dirty and store.load().pending == "a.md"
-        raises(lambda: require_ready(store.load(), index, "v1"))
+        raises(lambda: require_ready(store.load(), index, "v1", POLICY))
         index.fail = False
         (docs / "a.md").write_text("latest\n", encoding="utf-8")
         result = service.run()
         assert result.recovered == 1 and result.total_chunks == 2
         assert list(index.points[document_id(source.identity, "a.md")].values()) == ["latest"]
-        require_ready(store.load(), index, "v1")
+        require_ready(store.load(), index, "v1", POLICY)
 
 
 def test_recovery_even_if_hash_reverts():
@@ -163,7 +169,7 @@ def test_recovery_even_if_hash_reverts():
         index.fail = False
         result = service.run()
         assert result.recovered == 1 and result.total_chunks == 3
-        require_ready(store.load(), index, "v1")
+        require_ready(store.load(), index, "v1", POLICY)
 
 
 def test_pending_document_deleted_from_source():
@@ -177,7 +183,7 @@ def test_pending_document_deleted_from_source():
         raises(service.run)
         result = service.run(delete_missing=True)
         assert result.recovered == 1 and result.deleted == 1 and index.count() == 1
-        require_ready(store.load(), index, "v1")
+        require_ready(store.load(), index, "v1", POLICY)
 
 
 def test_scan_error_does_not_delete():
@@ -212,10 +218,10 @@ def test_second_scan_detects_changes_before_deletion():
 def test_wrong_source_or_pipeline():
     with setup() as (docs, source, index, store, service):
         service.run()
-        raises(lambda: SyncService(source, index, store, "v2").run())
+        raises(lambda: SyncService(source, index, store, "v2", load_policy).run())
         other = docs / "other"
         other.mkdir()
-        raises(lambda: SyncService(LocalDirectorySource(other, 10000), index, store, "v1").run())
+        raises(lambda: SyncService(LocalDirectorySource(other, 10000), index, store, "v1", load_policy).run())
         assert not store.load().dirty
 
 
@@ -229,7 +235,7 @@ def test_count_mismatch_refused():
     with setup() as (_, _, index, store, service):
         service.run()
         index.points.clear()
-        raises(lambda: require_ready(store.load(), index, "v1"))
+        raises(lambda: require_ready(store.load(), index, "v1", POLICY))
         raises(service.run)
 
 
@@ -278,3 +284,37 @@ def test_citation_includes_revision_metadata():
     ]), evidence)
     citation = response.citations[0]
     assert (citation.document_id, citation.content_version, citation.source_modified_at) == ("id", "hash", "date")
+
+
+def test_acl_only_update_reindexes_and_rejects_old_snapshot():
+    with setup() as (_, source, index, store, service):
+        service.run()
+        before = store.load().records["a.md"]
+        changed = ACLPolicy.from_mapping({"a.md": ["hr"], "b.txt": ["claims"], "c.md": ["hr"]})
+        raises(lambda: require_ready(store.load(), index, "v1", changed))
+        service.load_policy = lambda: changed
+        result = service.run()
+        after = require_ready(store.load(), index, "v1", changed).records["a.md"]
+        assert result.acl_changed == 1 and result.updated == 1
+        assert before.content_version == after.content_version and before.document_id == after.document_id
+        assert after.allowed_groups == ("hr",)
+
+
+def test_document_missing_acl_blocks_sync_before_vector_writes():
+    with setup() as (docs, _, index, store, service):
+        service.run()
+        index.writes.clear()
+        (docs / "unknown.md").write_text("New material")
+        raises(service.run, ValueError)
+        assert index.writes == [] and store.load().dirty
+        raises(lambda: require_ready(store.load(), index, "v1", POLICY))
+
+
+def test_acl_changed_during_sync_cannot_publish():
+    with setup() as (_, _, index, store, service):
+        changed = ACLPolicy.from_mapping({"a.md": ["hr"], "b.txt": ["claims"]})
+        policies = iter([POLICY, changed])
+        service.load_policy = lambda: next(policies)
+        raises(service.run)
+        assert store.load().dirty
+        raises(lambda: require_ready(store.load(), index, "v1", POLICY))

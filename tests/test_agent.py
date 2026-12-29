@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from langchain_core.messages import AIMessage
 from app.agent.graph import build_agent_graph
 from app.agent.schemas import EvidenceGrade, QueryRewrite
-from app.schemas import RetrievedChunk, SearchFilters, ChatResponse
+from app.schemas import RetrievedChunk, AuthorizedSearch, SearchFilters, ChatResponse
 from app.services.answers import insufficient_answer
 
 
@@ -71,7 +71,7 @@ def test_sufficient_first_search():
 
 
 def test_corrective_retrieval_combines_evidence_and_preserves_filters():
-    filters = SearchFilters(file_type="md")
+    filters = AuthorizedSearch(groups=("employee",), filters=SearchFilters(file_type="md"))
     retriever = FakeRetriever([[chunk("a", "General access requirements")],
                                [chunk("b", "Training required for contractors")]])
     generator = FakeGenerator()

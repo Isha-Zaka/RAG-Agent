@@ -4,7 +4,7 @@ from app.agent.planning import (
 )
 from app.agent.complex_state import SearchResult
 from app.agent.evidence import merge_results
-from app.schemas import RetrievedChunk, SearchFilters
+from app.schemas import RetrievedChunk, AuthorizedSearch, SearchFilters
 from app.agent.complex_tools import make_retrieval_tools
 
 
@@ -83,15 +83,15 @@ def test_round_robin_merge_is_deterministic_and_deduplicated():
 def test_registry_preserves_filters_and_selects_tool():
     class FakeRetriever:
         def retrieve(self, query, filters):
-            assert filters.source == "public.md"
+            assert filters.filters.source == "public.md"
             return ["hybrid", query]
 
         def retrieve_keyword(self, query, filters):
-            assert filters.source == "public.md"
+            assert filters.filters.source == "public.md"
             return ["keyword", query]
 
     execute = make_retrieval_tools(FakeRetriever())
-    filters = SearchFilters(source="public.md")
+    filters = AuthorizedSearch(groups=("employee",), filters=SearchFilters(source="public.md"))
     assert execute("hybrid", "meaning", filters) == ["hybrid", "meaning"]
     assert execute("keyword", "SEC-104", filters) == ["keyword", "SEC-104"]
     try:

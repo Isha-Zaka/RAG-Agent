@@ -10,6 +10,7 @@ from app.services.embeddings import EmbeddingService
 from app.services.vector_store import VectorStore
 from app.sync.manifest import chunk_id
 from app.sync.sources import SourceRef, supported
+from app.security.guardrails import check_sensitive
 
 
 def parse_content(ref: SourceRef, data: bytes):
@@ -43,8 +44,14 @@ class DocumentIndexer:
         self.vector_store.delete_document(doc_id)
 
     def replace(self, ref: SourceRef, data: bytes, doc_id: str, version: str,
-                indexed_at: str) -> int:
-        chunks = chunk_documents(parse_content(ref, data))
+                indexed_at: str, allowed_groups: tuple[str, ...]) -> int:
+        documents = parse_content(ref, data)
+        check_sensitive(ref.key)
+        # Check extracted text before splitting and writing vectors. This is
+        # intentionally limited pattern-based screening, not a complete DLP system.
+        for document in documents:
+            check_sensitive(document.page_content)
+        chunks = chunk_documents(documents)
         if not chunks:
             raise ValueError(f"No extractable document content: {ref.key}")
         # Local Qdrant is exclusively opened by the sync process. The durable
@@ -68,7 +75,7 @@ class DocumentIndexer:
                         **chunk.metadata, "text": chunk.page_content,
                         "document_id": doc_id, "content_version": version,
                         "source_uri": ref.uri, "source_modified_at": ref.modified_at,
-                        "indexed_at": indexed_at,
+                        "indexed_at": indexed_at, "allowed_groups": list(allowed_groups),
                     },
                 ))
             self.vector_store.upsert(points)

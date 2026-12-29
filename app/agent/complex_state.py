@@ -2,7 +2,7 @@ import operator
 from typing import Annotated, TypedDict
 from pydantic import BaseModel
 from app.agent.planning import RetrievalPlan, PlannedSearch, SearchJob
-from app.schemas import RetrievedChunk, SearchFilters, ChatResponse
+from app.schemas import RetrievedChunk, AuthorizedSearch, ChatResponse
 
 
 class SearchResult(BaseModel):
@@ -12,12 +12,12 @@ class SearchResult(BaseModel):
 
 class WorkerState(TypedDict):
     job: SearchJob
-    filters: SearchFilters | None
+    filters: AuthorizedSearch | None
 
 
 class ComplexState(TypedDict):
     question: str
-    filters: SearchFilters | None
+    filters: AuthorizedSearch | None
     plan: RetrievalPlan | None
     next_step: int
     pending: list[PlannedSearch]

@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 from app.memory.schemas import MemoryTurn
 from app.schemas import SearchFilters
+from app.security.identity import Principal
 
 
 class ThreadNotFound(Exception):
@@ -30,6 +31,7 @@ class ThreadCapacityExceeded(Exception):
 class ConversationSnapshot:
     thread_id: UUID
     filters: SearchFilters | None
+    principal: Principal
     turns: tuple[MemoryTurn, ...] = ()
     summary: str = ""
     summary_degraded: bool = False
@@ -50,7 +52,8 @@ class Session:
     def commit(self, updated: ConversationSnapshot) -> None:
         """Stage a completed turn; publish only on normal context-manager exit."""
         if (updated.thread_id != self.snapshot.thread_id
-                or updated.filters != self.snapshot.filters):
+                or updated.filters != self.snapshot.filters
+                or updated.principal != self.snapshot.principal):
             raise ValueError("Conversation identity and filter scope cannot change")
         self.updated = updated
 
@@ -85,9 +88,11 @@ class ConversationStore:
             del self._entries[thread_id]
 
     @contextmanager
-    def open(self, thread_id: UUID | None,
+    def open(self, principal: Principal, thread_id: UUID | None,
              filters: SearchFilters | None) -> Iterator[Session]:
         """Reserve one thread for the whole turn, without holding the global lock."""
+        if not isinstance(principal, Principal):
+            raise ValueError("Authenticated principal required")
         with self._lock:
             now = self._clock()
             self._prune_expired(now)
@@ -96,11 +101,11 @@ class ConversationStore:
                 if len(self._entries) >= self.max_threads:
                     raise ThreadCapacityExceeded()
                 thread_id = uuid4()
-                entry = _Entry(ConversationSnapshot(thread_id, copy_scope(filters)), now)
+                entry = _Entry(ConversationSnapshot(thread_id, copy_scope(filters), principal), now)
                 self._entries[thread_id] = entry
             else:
                 entry = self._entries.get(thread_id)
-                if entry is None:
+                if entry is None or entry.snapshot.principal != principal:
                     raise ThreadNotFound()
                 if entry.busy:
                     raise ThreadBusy()
@@ -126,11 +131,11 @@ class ConversationStore:
                     del self._entries[thread_id]
                 entry.busy = False
 
-    def delete(self, thread_id: UUID) -> None:
+    def delete(self, principal: Principal, thread_id: UUID) -> None:
         with self._lock:
             self._prune_expired(self._clock())
             entry = self._entries.get(thread_id)
-            if entry is None:
+            if entry is None or entry.snapshot.principal.subject != principal.subject:
                 raise ThreadNotFound()
             if entry.busy:
                 raise ThreadBusy()

@@ -1,6 +1,6 @@
 from app.agent.complex_graph import build_complex_graph
 from app.config import settings
-from app.schemas import ChatResponse, SearchFilters, RetrievalDiagnostics
+from app.schemas import ChatResponse, AuthorizedSearch, RetrievalDiagnostics
 from app.services.rag import RAGService
 
 
@@ -17,7 +17,9 @@ class AgenticRAGService:
             max_chars=settings.agent_max_evidence_chars,
         )
 
-    def answer(self, question: str, filters: SearchFilters | None = None) -> ChatResponse:
+    def answer(self, question: str, filters: AuthorizedSearch | None = None) -> ChatResponse:
+        if not isinstance(filters, AuthorizedSearch):
+            raise RuntimeError("Missing authorization scope")
         state = self.graph.invoke({
             "question": question, "filters": filters,
             "plan": None, "next_step": 0, "pending": [], "jobs": [],
